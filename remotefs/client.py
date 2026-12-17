@@ -59,8 +59,8 @@ class RemoteFSClient:
     def unlock(self, path: str, owner: str) -> None:
         self.call("unlock", path=path, owner=owner)
 
-    def open(self, path: str, mode: str = "r", timeout: float = 10.0, mode_bits: int = 0o644) -> int:
-        resp = self.call("open", path=path, mode=mode, timeout=timeout, mode_bits=mode_bits)
+    def open(self, path: str, mode: str = "r", timeout: float = 10.0, mode_bits: int = 0o644, live: bool = False) -> int:
+        resp = self.call("open", path=path, mode=mode, timeout=timeout, mode_bits=mode_bits, live=live)
         return int(resp["handle"])
 
     def close_handle(self, handle: int) -> None:

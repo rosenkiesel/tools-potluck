@@ -48,6 +48,14 @@ werden pro Pfad serialisiert. Die Open-Semantik ist:
 - `open(path, "r")` auf einer nicht gelockten Datei liest den Inhalt einmalig zum
   Open-Zeitpunkt als Snapshot — spätere Schreibzugriffe anderer ändern die bereits
   geöffnete Leseansicht nicht
+- `open(path, "r", live=True)` liest dagegen live: jedes Read holt den aktuellen
+  Stand vom Server (atomar pro Aufruf), wartet nie auf Locks — das ist der Modus für
+  `tail -f`, während ein anderer Client per `open(path, "a")` anhängt. Beim FUSE-Mount
+  über die Option `--live-reads` aktivieren (dann liest `O_RDONLY` live; Attribut-Cache
+  ist serverseitig immer aktuell, `attr_timeout=0`)
+- Metadaten-Lesezugriffe (`stat`, `list`, `readlink`) blockieren nie auf den
+  Write-Lock: während ein Writer den Lock hält, sieht `stat` trotzdem sofort die
+  gewachsene Dateigröße — auch vor dem `close` des Writers
 
 ```python
 h = client.open("/notiz.txt", "w")          # exklusiver Lock

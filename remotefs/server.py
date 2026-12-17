@@ -90,10 +90,11 @@ class PathGuard:
 
 
 class OpenHandle:
-    def __init__(self, handle_id: int, full_path: str, mode: str):
+    def __init__(self, handle_id: int, full_path: str, mode: str, live: bool = False):
         self.id = handle_id
         self.full_path = full_path
         self.mode = mode
+        self.live = live
         self.snapshot: bytes | None = None
         self.fd: int | None = None
         self.lock_guard: PathGuard | None = None
@@ -115,9 +116,9 @@ class ConnectionState:
         self._next_handle = 1
         self._guard = threading.Lock()
 
-    def new_handle(self, full_path: str, mode: str) -> OpenHandle:
+    def new_handle(self, full_path: str, mode: str, live: bool = False) -> OpenHandle:
         with self._guard:
-            h = OpenHandle(self._next_handle, full_path, mode)
+            h = OpenHandle(self._next_handle, full_path, mode, live)
             self._next_handle += 1
             self.handles[h.id] = h
             return h
@@ -180,6 +181,8 @@ class DirectoryService:
                 return self._handle_io(op, req, state)
             path_key = req.get("path") or req.get("src")
             full = self.resolve(path_key) if isinstance(path_key, str) else self.root
+            if op in ("stat", "list", "readlink"):
+                return self._handle_op(op, req, full)
             with self._guard(full).short():
                 return self._handle_op(op, req, full)
         except LockedError as e:
@@ -207,6 +210,11 @@ class DirectoryService:
         full = self.resolve(req["path"])
         guard = self._guard(full)
         if mode == "r":
+            if req.get("live"):
+                fd = os.open(full, os.O_RDONLY)
+                h = state.new_handle(full, mode, live=True)
+                h.fd = fd
+                return protocol.make_ok(handle=h.id, size=os.fstat(fd).st_size)
             if not guard.acquire_short(timeout):
                 raise LockedError("path is locked by another owner")
             try:

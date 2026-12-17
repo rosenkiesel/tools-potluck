@@ -40,7 +40,7 @@ Server replies `{"ok": true}` or `{"ok": false, "code": "auth_failed", ...}` and
 | `symlink` | `path, target` | — |
 | `lock` | `path, owner, timeout` (seconds) | exclusive cooperative lock; fails with `locked` on timeout |
 | `unlock` | `path, owner` | releases the lock; fails with `not_locked` if held by another owner |
-| `open` | `path, mode` (`r`/`w`/`a`), `timeout`, `mode_bits` | returns `handle`, `size` |
+| `open` | `path, mode` (`r`/`w`/`a`), `timeout`, `mode_bits`, `live` (bool) | returns `handle`, `size` |
 | `close` | `handle` | closes the handle and releases its lock |
 | `read` | `handle, offset, size` | handle-based read (see semantics below) |
 | `write` | `handle, offset, data` | handle-based write; `offset` ignored in mode `a` |
@@ -60,16 +60,25 @@ Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
   time and serves all later reads from that immutable snapshot — later writers do
   not affect an already-open reader. If the file is locked by another client, the
   open waits up to `timeout` seconds for release, then snapshots.
+- `open(path, "r", live=true)` never waits for locks and takes no snapshot: every
+  `read(handle, offset, size)` reads the current file content at read time (atomic
+  per call via pread). This is the mode for `tail -f`-style following of a file
+  that another client appends to via mode `a`. Content may change between two
+  reads of the same handle.
 - The lock is released by `close(handle)` or when the connection drops.
 
 ## Concurrency
 
-The server handles each connection on its own thread. All file operations are
-serialized per resolved path, so concurrent clients never interleave a single
-read/write/mkdir/... call on the same file. On top of that, `open` for writing and
-`lock`/`unlock` provide cooperative exclusive access: while an owner holds the lock,
-all other operations on that path block until the lock is released or their wait
-times out.
+The server handles each connection on its own thread. Mutating operations
+(write/create/truncate/mkdir/unlink/rmdir/rename/chmod/utimens/symlink and one-shot
+path-based read/write) are serialized per resolved path, so concurrent clients
+never interleave a single call on the same file. The exclusive lock taken by
+`open(path, "w"/"a")` or `lock` is a *write* lock: while it is held, mutating
+operations on that path block, but pure metadata reads (`stat`, `list`,
+`readlink`) and live reads (`open(path, "r", live=true)`) always return the current
+state immediately — the file on the server is already updated, even before the
+writer closes its handle. This is what makes `tail -f` work while another client
+appends.
 
 Requests on one connection are answered strictly in order. Clients should use one
 connection per thread or serialize access with a lock.

@@ -25,9 +25,10 @@ def _err(code: str) -> int:
 
 
 class RemoteFS(pyfuse3.Operations):
-    def __init__(self, client: RemoteFSClient):
+    def __init__(self, client: RemoteFSClient, live_reads: bool = False):
         super().__init__()
         self.client = client
+        self.live_reads = live_reads
         self._ino_lock = asyncio.Lock()
         self._ino_by_path: dict[str, int] = {"/": ROOT_INODE}
         self._path_by_ino: dict[int, str] = {ROOT_INODE: "/"}
@@ -63,8 +64,8 @@ class RemoteFS(pyfuse3.Operations):
         attr.st_rdev = int(st["rdev"])
         attr.st_ino = int(st["ino"])
         attr.generation = 1
-        attr.entry_timeout = 60
-        attr.attr_timeout = 60
+        attr.entry_timeout = 0
+        attr.attr_timeout = 0
         return attr
 
     async def getattr(self, inode, ctx=None):
@@ -116,8 +117,9 @@ class RemoteFS(pyfuse3.Operations):
     async def open(self, inode, flags, ctx=None):
         path = self._path(inode)
         mode = self._mode_for_flags(flags)
+        live = self.live_reads and mode == "r"
         try:
-            resp = await asyncio.to_thread(self.client.open, path, mode)
+            resp = await asyncio.to_thread(self.client.open, path, mode, live=live)
         except protocol.RemoteError as e:
             raise OSError(_err(e.code)) from e
         fi = pyfuse3.FileInfo()
@@ -229,6 +231,7 @@ def main(argv=None):
     parser.add_argument("--token", default=None)
     parser.add_argument("--ssh", default=None, help="user@host to build an SSH tunnel through, e.g. -L via ssh -N -L")
     parser.add_argument("--local-port", type=int, default=2222, help="local tunnel port when --ssh is used")
+    parser.add_argument("--live-reads", action="store_true", help="O_RDONLY opens read live content (for tail -f) instead of an immutable snapshot")
     args = parser.parse_args(argv)
 
     host, port = args.host, args.port
@@ -244,7 +247,7 @@ def main(argv=None):
         print("server did not answer ping", file=sys.stderr)
         sys.exit(1)
 
-    fs = RemoteFS(client)
+    fs = RemoteFS(client, live_reads=args.live_reads)
     try:
         pyfuse3.init(fs, args.mountpoint, [])
         asyncio.run(pyfuse3.main())

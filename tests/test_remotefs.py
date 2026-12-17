@@ -250,6 +250,63 @@ class ServerClientTest(unittest.TestCase):
         self.assertEqual(self.client.read_handle(hr, 0, 100), b"abcdef")
         self.client.close_handle(hr)
 
+    def test_live_read_follows_appends_despite_writer_lock(self):
+        self.client.call("create", path="/log.txt", mode=0o644)
+        self.client.call("write", path="/log.txt", offset=0, data=protocol.encode_data(b"zeile1\n"))
+        writer = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        writer.connect()
+        hw = writer.open("/log.txt", "a")
+        follower = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        follower.connect()
+        try:
+            hf = follower.open("/log.txt", "r", timeout=0.3, live=True)
+            self.assertEqual(follower.read_handle(hf, 0, 100), b"zeile1\n")
+            writer.write_handle(hw, 0, b"zeile2\n")
+            writer.write_handle(hw, 0, b"zeile3\n")
+            self.assertEqual(follower.read_handle(hf, 0, 100), b"zeile1\nzeile2\nzeile3\n")
+            self.assertEqual(follower.read_handle(hf, 7, 100), b"zeile2\nzeile3\n")
+            follower.close_handle(hf)
+        finally:
+            follower.close()
+            writer.close_handle(hw)
+            writer.close()
+
+    def test_snapshot_read_still_waits_for_writer(self):
+        self.client.call("create", path="/snap2.txt", mode=0o644)
+        hw = self.client.open("/snap2.txt", "w")
+        reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        reader.connect()
+        try:
+            with self.assertRaises(protocol.RemoteError) as ctx:
+                reader.open("/snap2.txt", "r", timeout=0.3, live=False)
+            self.assertEqual(ctx.exception.code, "locked")
+        finally:
+            reader.close()
+            self.client.close_handle(hw)
+
+    def test_stat_visible_while_writer_lock_held(self):
+        self.client.call("create", path="/grow.txt", mode=0o644)
+        self.client.call("write", path="/grow.txt", offset=0, data=protocol.encode_data(b"aa"))
+        writer = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        writer.connect()
+        watcher = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        watcher.connect()
+        try:
+            hw = writer.open("/grow.txt", "a")
+            size_before = watcher.call("stat", path="/grow.txt")["size"]
+            writer.write_handle(hw, 0, b"bbbb")
+            st = watcher.call("stat", path="/grow.txt")
+            self.assertEqual(size_before, 2)
+            self.assertEqual(st["size"], 6)
+            self.assertGreater(st["mtime_ns"], 0)
+            hf = watcher.open("/grow.txt", "r", timeout=0.3, live=True)
+            self.assertEqual(watcher.read_handle(hf, 0, 100), b"aabbbb")
+            watcher.close_handle(hf)
+            writer.close_handle(hw)
+        finally:
+            watcher.close()
+            writer.close()
+
     def test_chmod_utimens(self):
         self.client.call("create", path="/perm.txt", mode=0o644)
         self.client.call("chmod", path="/perm.txt", mode=0o600)
