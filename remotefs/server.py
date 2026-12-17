@@ -36,6 +36,7 @@ class PathGuard:
     def __init__(self):
         self._cond = threading.Condition()
         self._exclusive_owner: str | None = None
+        self._lock_snapshot: bytes | None = None
         self._short_count = 0
 
     @contextlib.contextmanager
@@ -80,11 +81,24 @@ class PathGuard:
             self._exclusive_owner = owner
             return True
 
+    def set_lock_snapshot(self, data: bytes) -> None:
+        with self._cond:
+            self._lock_snapshot = data
+
+    def get_lock_snapshot(self) -> bytes | None:
+        with self._cond:
+            return self._lock_snapshot
+
+    def is_exclusively_locked(self) -> bool:
+        with self._cond:
+            return self._exclusive_owner is not None
+
     def release_exclusive(self, owner: str) -> bool:
         with self._cond:
             if self._exclusive_owner != owner:
                 return False
             self._exclusive_owner = None
+            self._lock_snapshot = None
             self._cond.notify_all()
             return True
 
@@ -159,6 +173,18 @@ class DirectoryService:
                 self._guards[full_path] = guard
             return guard
 
+    @staticmethod
+    def _snapshot_file(full: str) -> bytes:
+        try:
+            fd = os.open(full, os.O_RDONLY)
+        except FileNotFoundError:
+            return b""
+        try:
+            size = os.fstat(fd).st_size
+            return os.pread(fd, size, 0) if size else b""
+        finally:
+            os.close(fd)
+
     def handle(self, req: dict, state: ConnectionState) -> dict:
         op = req.get("op")
         try:
@@ -168,7 +194,9 @@ class DirectoryService:
                 full = self.resolve(req["path"])
                 owner = str(req.get("owner", ""))
                 timeout = float(req.get("timeout", 10.0))
-                if self._guard(full).acquire_exclusive(owner, timeout):
+                guard = self._guard(full)
+                if guard.acquire_exclusive(owner, timeout):
+                    guard.set_lock_snapshot(self._snapshot_file(full))
                     return protocol.make_ok()
                 return protocol.make_error("locked", "path is locked by another owner")
             if op == "unlock":
@@ -240,23 +268,28 @@ class DirectoryService:
                 h = state.new_handle(full, mode, live=True)
                 h.fd = fd
                 return protocol.make_ok(handle=h.id, size=os.fstat(fd).st_size)
-            if not guard.acquire_short(timeout):
-                raise LockedError("path is locked by another owner")
+            got = guard.acquire_short(0.0)
             try:
-                fd = os.open(full, os.O_RDONLY)
-                try:
-                    size = os.fstat(fd).st_size
-                    snapshot = os.pread(fd, size, 0) if size else b""
-                finally:
-                    os.close(fd)
+                locked_snapshot = guard.get_lock_snapshot() if guard.is_exclusively_locked() else None
+                if locked_snapshot is not None:
+                    snapshot = locked_snapshot
+                else:
+                    fd = os.open(full, os.O_RDONLY)
+                    try:
+                        size = os.fstat(fd).st_size
+                        snapshot = os.pread(fd, size, 0) if size else b""
+                    finally:
+                        os.close(fd)
             finally:
-                guard.release_short()
+                if got:
+                    guard.release_short()
             h = state.new_handle(full, mode)
             h.snapshot = snapshot
             return protocol.make_ok(handle=h.id, size=len(snapshot))
         owner = f"{state.owner}:open"
         if not guard.acquire_exclusive(owner, timeout):
             raise LockedError("path is locked by another owner")
+        guard.set_lock_snapshot(self._snapshot_file(full))
         h = state.new_handle(full, mode)
         try:
             if mode == "w":

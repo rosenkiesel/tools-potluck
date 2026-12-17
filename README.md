@@ -57,6 +57,10 @@ werden pro Pfad serialisiert. Die Open-Semantik ist:
 - Metadaten-Lesezugriffe (`stat`, `list`, `readlink`) blockieren nie auf den
   Write-Lock: während ein Writer den Lock hält, sieht `stat` trotzdem sofort die
   gewachsene Dateigröße — auch vor dem `close` des Writers
+- **Lock-Zeitpunkt-Snapshot**: Beim Acquire des exklusiven Locks (`open "w"/"a"`,
+  `lock`) wird prophylaktisch der damalige Content gesichert; Leser, die das
+  gelockte File mit `open "r"` öffnen, erhalten genau diesen konsistenten
+  Pre-Write-Stand — nie einen halb geschriebenen Zustand
 
 ```python
 h = client.open("/notiz.txt", "w")          # exklusiver Lock

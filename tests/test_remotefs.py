@@ -216,29 +216,22 @@ class ServerClientTest(unittest.TestCase):
         writer.close()
         fresh.close()
 
-    def test_open_read_waits_for_writer_lock(self):
+    def test_open_read_never_waits_for_writer_lock(self):
         self.client.call("create", path="/wait.txt", mode=0o644)
+        self.client.call("write", path="/wait.txt", offset=0, data=protocol.encode_data(b"fertig"))
         hw = self.client.open("/wait.txt", "w")
-        self.client.write_handle(hw, 0, b"fertig")
+        self.client.write_handle(hw, 0, b"neu")
         reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
         reader.connect()
-        result = {}
-        def do_open():
-            try:
-                result["h"] = reader.open("/wait.txt", "r", timeout=5)
-            except Exception as e:
-                result["err"] = e
-        t = threading.Thread(target=do_open)
-        t.start()
-        time.sleep(0.3)
-        self.assertTrue(t.is_alive())
-        self.client.close_handle(hw)
-        t.join(timeout=5)
-        self.assertFalse(t.is_alive())
-        self.assertNotIn("err", result)
-        self.assertEqual(reader.read_handle(result["h"], 0, 100), b"fertig")
-        reader.close_handle(result["h"])
-        reader.close()
+        try:
+            start = time.monotonic()
+            hr = reader.open("/wait.txt", "r", timeout=0.2)
+            self.assertLess(time.monotonic() - start, 1.0)
+            self.assertEqual(reader.read_handle(hr, 0, 100), b"fertig")
+            reader.close_handle(hr)
+        finally:
+            reader.close()
+            self.client.close_handle(hw)
 
     def test_append_mode_ignores_offset(self):
         self.client.call("create", path="/app.txt", mode=0o644)
@@ -271,18 +264,25 @@ class ServerClientTest(unittest.TestCase):
             writer.close_handle(hw)
             writer.close()
 
-    def test_snapshot_read_still_waits_for_writer(self):
+    def test_snapshot_read_open_locked_file_returns_immediately(self):
         self.client.call("create", path="/snap2.txt", mode=0o644)
+        self.client.call("write", path="/snap2.txt", offset=0, data=protocol.encode_data(b"alt"))
         hw = self.client.open("/snap2.txt", "w")
+        self.client.write_handle(hw, 0, b"neu")
         reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
         reader.connect()
         try:
-            with self.assertRaises(protocol.RemoteError) as ctx:
-                reader.open("/snap2.txt", "r", timeout=0.3, live=False)
-            self.assertEqual(ctx.exception.code, "locked")
+            hr = reader.open("/snap2.txt", "r", timeout=0.3, live=False)
+            self.assertEqual(reader.read_handle(hr, 0, 100), b"alt")
+            st = reader.call("stat", path="/snap2.txt")
+            self.assertEqual(st["size"], 3)
+            self.client.close_handle(hw)
+            st = reader.call("stat", path="/snap2.txt")
+            self.assertEqual(reader.read_handle(hr, 0, 100), b"neu")
+            self.assertEqual(st["size"], len(b"neu"))
+            reader.close_handle(hr)
         finally:
             reader.close()
-            self.client.close_handle(hw)
 
     def test_stat_visible_while_writer_lock_held(self):
         self.client.call("create", path="/grow.txt", mode=0o644)
@@ -329,6 +329,21 @@ class ServerClientTest(unittest.TestCase):
             reader.close_handle(hr)
         finally:
             reader.close()
+
+    def test_lock_op_takes_prophylactic_snapshot(self):
+        self.client.call("create", path="/proph.txt", mode=0o644)
+        self.client.call("write", path="/proph.txt", offset=0, data=protocol.encode_data(b"stand-vor-lock"))
+        hw = self.client.open("/proph.txt", "a")
+        self.client.write_handle(hw, 0, b"mid-write")
+        reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        reader.connect()
+        try:
+            hr = reader.open("/proph.txt", "r")
+            self.assertEqual(reader.read_handle(hr, 0, 100), b"stand-vor-lock")
+            reader.close_handle(hr)
+        finally:
+            reader.close()
+            self.client.close_handle(hw)
 
     def test_chmod_utimens(self):
         self.client.call("create", path="/perm.txt", mode=0o644)

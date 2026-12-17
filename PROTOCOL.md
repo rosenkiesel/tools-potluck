@@ -56,21 +56,30 @@ Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
 - `open(path, "w")` truncates (or creates) the file and takes an **exclusive lock**
   on the path for this connection. Fails with `locked` if another client holds it.
 - `open(path, "a")` creates if missing, appends on every write, same exclusive lock.
-- `open(path, "r")` reads the whole content once at open time and serves later reads
-  from that snapshot. The snapshot is **stable between stat calls**, even if other
-  clients write in between. Every `stat(path)` issued by the same connection
-  advances the snapshot of its open `r`-handles on that path to the latest content,
-  taken atomically together with the stat (under the same per-path guard), so the
-  returned `size`/`mtime_ns` are always consistent with the snapshot the reads will
-  serve. If the file is write-locked by another client, `stat` never blocks: it
-  returns current metadata and skips the refresh. If the open itself finds the file
-  locked, it waits up to `timeout` seconds for release, then snapshots.
+- `open(path, "r")` **never waits**, even if another client holds the write lock.
+  If the path is currently write-locked, the reader receives the **lock-time
+  snapshot** — the content captured prophylactically when the lock was acquired,
+  before any of the writer's changes. Otherwise it takes an immediate snapshot of
+  the current content (one atomic `pread`). Later reads are served from it. Every `stat(path)` issued by the same
+  connection advances the snapshot of its open `r`-handles on that path to the
+  latest content, taken atomically together with the stat (under the same per-path
+  guard), so the returned `size`/`mtime_ns` are always consistent with the snapshot
+  the reads will serve. If the file is write-locked by another client, `stat`
+  still never blocks: it returns current metadata and skips the refresh.
 - `open(path, "r", live=true)` never waits for locks and takes no snapshot: every
   `read(handle, offset, size)` reads the current file content at read time (atomic
   per call via pread). This is the mode for `tail -f`-style following of a file
   that another client appends to via mode `a`. Content may change between two
   reads of the same handle.
 - The lock is released by `close(handle)` or when the connection drops.
+
+## Lock-time snapshots
+
+Whenever an exclusive lock is acquired (`open(path, "w"/"a")` or `lock`), the server
+captures a prophylactic snapshot of the content as it was at lock time and stores
+it on the path. Readers that `open(path, "r")` while the lock is held get exactly
+that snapshot, so they always see a consistent pre-write state — never a
+half-written file. The snapshot is discarded when the lock is released.
 
 ## Concurrency
 
