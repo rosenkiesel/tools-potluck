@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remotefs"
+version = "0.1.0"
+description = "Expose a remote directory over TCP (via SSH tunnel) as a local FUSE mount"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+fuse = ["pyfuse3>=3.3"]
+
+[project.scripts]
+remotefs-server = "remotefs.server:main"
+remotefs-fuse = "remotefs.fuse_fs:main"
+
+[tool.setuptools.packages.find]
+include = ["remotefs*"]
