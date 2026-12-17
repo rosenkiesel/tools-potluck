@@ -105,43 +105,56 @@ class RemoteFS(pyfuse3.Operations):
             if not ok:
                 break
 
+    def _mode_for_flags(self, flags: int) -> str:
+        accmode = flags & os.O_ACCMODE
+        if accmode == os.O_RDONLY:
+            return "r"
+        if flags & os.O_APPEND:
+            return "a"
+        return "w"
+
     async def open(self, inode, flags, ctx=None):
         path = self._path(inode)
+        mode = self._mode_for_flags(flags)
         try:
-            await self._call("stat", path=path)
+            resp = await asyncio.to_thread(self.client.open, path, mode)
         except protocol.RemoteError as e:
             raise OSError(_err(e.code)) from e
         fi = pyfuse3.FileInfo()
-        fi.fh = inode
+        fi.fh = resp
         fi.keep_cache = False
         return fi
 
-    async def read(self, fh, off, size):
-        path = self._path(fh)
+    async def release(self, fh):
         try:
-            resp = await self._call("read", path=path, offset=off, size=size)
+            await asyncio.to_thread(self.client.close_handle, fh)
+        except protocol.RemoteError:
+            pass
+
+    async def fsync(self, fh, datasync):
+        return None
+
+    async def read(self, fh, off, size):
+        try:
+            return await asyncio.to_thread(self.client.read_handle, fh, off, size)
         except protocol.RemoteError as e:
             raise OSError(_err(e.code)) from e
-        return protocol.decode_data(resp["data"])
 
     async def write(self, fh, off, data):
-        path = self._path(fh)
         try:
-            resp = await self._call("write", path=path, offset=off, data=protocol.encode_data(bytes(data)))
+            return await asyncio.to_thread(self.client.write_handle, fh, off, bytes(data))
         except protocol.RemoteError as e:
             raise OSError(_err(e.code)) from e
-        return resp["size"]
 
     async def create(self, parent_inode, name, mode, flags, ctx=None):
         path = os.path.join(self._path(parent_inode), name.decode("utf-8", "surrogateescape"))
         try:
-            await self._call("create", path=path, mode=mode & 0o7777)
+            handle = await asyncio.to_thread(self.client.open, path, "w", 10.0, mode & 0o7777)
             st = await self._call("stat", path=path)
         except protocol.RemoteError as e:
             raise OSError(_err(e.code)) from e
         fi = pyfuse3.FileInfo()
-        fi.fh = await self._ino_for(path)
-        self._path_by_ino[fi.fh] = path
+        fi.fh = handle
         return (fi, self._entry(path, st))
 
     async def mkdir(self, parent_inode, name, mode, ctx=None):

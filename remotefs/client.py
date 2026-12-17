@@ -59,6 +59,21 @@ class RemoteFSClient:
     def unlock(self, path: str, owner: str) -> None:
         self.call("unlock", path=path, owner=owner)
 
+    def open(self, path: str, mode: str = "r", timeout: float = 10.0, mode_bits: int = 0o644) -> int:
+        resp = self.call("open", path=path, mode=mode, timeout=timeout, mode_bits=mode_bits)
+        return int(resp["handle"])
+
+    def close_handle(self, handle: int) -> None:
+        self.call("close", handle=handle)
+
+    def read_handle(self, handle: int, offset: int, size: int) -> bytes:
+        resp = self.call("read", handle=handle, offset=offset, size=size)
+        return protocol.decode_data(resp["data"])
+
+    def write_handle(self, handle: int, offset: int, data: bytes) -> int:
+        resp = self.call("write", handle=handle, offset=offset, data=protocol.encode_data(data))
+        return int(resp["size"])
+
     def close(self) -> None:
         with self._lock:
             self._close_locked()

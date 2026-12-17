@@ -40,12 +40,29 @@ python -m remotefs.fuse_fs /mnt/remote --port 2222 --token geheim   # Terminal 2
 ## Mehrere Clients / gemeinsames Bearbeiten
 
 Der Server bedient jede Verbindung auf einem eigenen Thread; alle Dateioperationen
-werden pro Pfad serialisiert. Zusätzlich gibt es kooperative Sperren für kurze
-gemeinsame Bearbeitung kleiner Dateien:
+werden pro Pfad serialisiert. Die Open-Semantik ist:
+
+- `open(path, "w")` / `open(path, "a")` lockt die Datei **exklusiv** für diesen Client
+  (wirft `RemoteError("locked")`, wenn ein anderer Client sie hält); der Lock wird
+  bei `close(handle)` oder Verbindungsabbruch freigegeben
+- `open(path, "r")` auf einer nicht gelockten Datei liest den Inhalt einmalig zum
+  Open-Zeitpunkt als Snapshot — spätere Schreibzugriffe anderer ändern die bereits
+  geöffnete Leseansicht nicht
 
 ```python
-client.lock("/notiz.txt", owner="alice", timeout=5)   # exklusiv, wirft RemoteError("locked") bei Timeout
-client.call("write", path="/notiz.txt", offset=0, data=...)  # blockiert serverseitig, bis alice unlockt
+h = client.open("/notiz.txt", "w")          # exklusiver Lock
+client.write_handle(h, 0, b"neuer inhalt")
+client.close(h)                            # Lock frei
+
+h = client.open("/notiz.txt", "r")         # Snapshot des aktuellen Stands
+data = client.read_handle(h, 0, 1024)      # unveränderlich, auch wenn jemand schreibt
+client.close(h)
+```
+
+Zusätzlich gibt es kooperative Sperren für kurze gemeinsame Bearbeitung:
+
+```python
+client.lock("/notiz.txt", owner="alice", timeout=5)
 client.unlock("/notiz.txt", owner="alice")
 ```
 

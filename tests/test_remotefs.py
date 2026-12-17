@@ -173,6 +173,83 @@ class ServerClientTest(unittest.TestCase):
         for n in range(4):
             self.assertEqual(data[n * 100:(n + 1) * 100], bytes([n]) * 100)
 
+    def test_open_write_locks_exclusively(self):
+        self.client.call("create", path="/excl.txt", mode=0o644)
+        h = self.client.open("/excl.txt", "w")
+        other = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        other.connect()
+        try:
+            with self.assertRaises(protocol.RemoteError) as ctx:
+                other.open("/excl.txt", "w", timeout=0.3)
+            self.assertEqual(ctx.exception.code, "locked")
+        finally:
+            other.close()
+        self.client.write_handle(h, 0, b"von alice")
+        self.client.close_handle(h)
+        third = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        third.connect()
+        try:
+            h2 = third.open("/excl.txt", "w", timeout=2)
+            third.close_handle(h2)
+        finally:
+            third.close()
+
+    def test_open_read_snapshot_is_immutable(self):
+        with open(os.path.join(self.tmp.name, "snap.txt"), "w") as f:
+            f.write("alter stand")
+        reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        reader.connect()
+        hr = reader.open("/snap.txt", "r")
+        writer = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        writer.connect()
+        hw = writer.open("/snap.txt", "w")
+        writer.write_handle(hw, 0, b"NEUER STAND!")
+        writer.close_handle(hw)
+        self.assertEqual(reader.read_handle(hr, 0, 100), b"alter stand")
+        reader.close_handle(hr)
+        fresh = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        fresh.connect()
+        hf = fresh.open("/snap.txt", "r")
+        self.assertEqual(fresh.read_handle(hf, 0, 100), b"NEUER STAND!")
+        fresh.close_handle(hf)
+        reader.close()
+        writer.close()
+        fresh.close()
+
+    def test_open_read_waits_for_writer_lock(self):
+        self.client.call("create", path="/wait.txt", mode=0o644)
+        hw = self.client.open("/wait.txt", "w")
+        self.client.write_handle(hw, 0, b"fertig")
+        reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        reader.connect()
+        result = {}
+        def do_open():
+            try:
+                result["h"] = reader.open("/wait.txt", "r", timeout=5)
+            except Exception as e:
+                result["err"] = e
+        t = threading.Thread(target=do_open)
+        t.start()
+        time.sleep(0.3)
+        self.assertTrue(t.is_alive())
+        self.client.close_handle(hw)
+        t.join(timeout=5)
+        self.assertFalse(t.is_alive())
+        self.assertNotIn("err", result)
+        self.assertEqual(reader.read_handle(result["h"], 0, 100), b"fertig")
+        reader.close_handle(result["h"])
+        reader.close()
+
+    def test_append_mode_ignores_offset(self):
+        self.client.call("create", path="/app.txt", mode=0o644)
+        self.client.call("write", path="/app.txt", offset=0, data=protocol.encode_data(b"abc"))
+        h = self.client.open("/app.txt", "a")
+        self.client.write_handle(h, 999, b"def")
+        self.client.close_handle(h)
+        hr = self.client.open("/app.txt", "r")
+        self.assertEqual(self.client.read_handle(hr, 0, 100), b"abcdef")
+        self.client.close_handle(hr)
+
     def test_chmod_utimens(self):
         self.client.call("create", path="/perm.txt", mode=0o644)
         self.client.call("chmod", path="/perm.txt", mode=0o600)
