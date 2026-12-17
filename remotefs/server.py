@@ -127,6 +127,10 @@ class ConnectionState:
         with self._guard:
             return self.handles.get(int(handle_id))
 
+    def snapshot_handles_for(self, full_path: str) -> list:
+        with self._guard:
+            return [h for h in self.handles.values() if h.mode == "r" and not h.live and h.full_path == full_path]
+
     def drop_handle(self, handle_id: int) -> OpenHandle | None:
         with self._guard:
             return self.handles.pop(int(handle_id), None)
@@ -181,7 +185,9 @@ class DirectoryService:
                 return self._handle_io(op, req, state)
             path_key = req.get("path") or req.get("src")
             full = self.resolve(path_key) if isinstance(path_key, str) else self.root
-            if op in ("stat", "list", "readlink"):
+            if op == "stat":
+                return protocol.make_ok(**self._stat_and_refresh(req, state, full))
+            if op in ("list", "readlink"):
                 return self._handle_op(op, req, full)
             with self._guard(full).short():
                 return self._handle_op(op, req, full)
@@ -201,6 +207,25 @@ class DirectoryService:
             return protocol.make_error("not_dir", "not a directory")
         except OSError as e:
             return protocol.make_error("os_error", e.strerror or str(e))
+
+    def _stat_and_refresh(self, req: dict, state: ConnectionState, full: str) -> dict:
+        guard = self._guard(full)
+        got = guard.acquire_short(float(req.get("timeout", 0.0)))
+        try:
+            st = _stat_to_dict(os.stat(full))
+            if got:
+                fd = os.open(full, os.O_RDONLY)
+                try:
+                    size = os.fstat(fd).st_size
+                    data = os.pread(fd, size, 0) if size else b""
+                finally:
+                    os.close(fd)
+                for h in state.snapshot_handles_for(full):
+                    h.snapshot = data
+            return st
+        finally:
+            if got:
+                guard.release_short()
 
     def _open(self, req: dict, state: ConnectionState) -> dict:
         mode = req.get("mode", "r")

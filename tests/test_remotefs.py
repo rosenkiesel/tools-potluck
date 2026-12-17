@@ -307,6 +307,29 @@ class ServerClientTest(unittest.TestCase):
             watcher.close()
             writer.close()
 
+    def test_stat_advances_snapshot_consistently(self):
+        self.client.call("create", path="/adv.txt", mode=0o644)
+        self.client.call("write", path="/adv.txt", offset=0, data=protocol.encode_data(b"v1"))
+        reader = RemoteFSClient("127.0.0.1", self.port, token="secret")
+        reader.connect()
+        try:
+            hr = reader.open("/adv.txt", "r")
+            self.assertEqual(reader.read_handle(hr, 0, 100), b"v1")
+            writer = RemoteFSClient("127.0.0.1", self.port, token="secret")
+            writer.connect()
+            hw = writer.open("/adv.txt", "w")
+            writer.write_handle(hw, 0, b"version-2-longer")
+            writer.close_handle(hw)
+            writer.close()
+            st = reader.call("stat", path="/adv.txt")
+            self.assertEqual(st["size"], len(b"version-2-longer"))
+            data = reader.read_handle(hr, 0, 100)
+            self.assertEqual(data, b"version-2-longer")
+            self.assertEqual(len(data), st["size"])
+            reader.close_handle(hr)
+        finally:
+            reader.close()
+
     def test_chmod_utimens(self):
         self.client.call("create", path="/perm.txt", mode=0o644)
         self.client.call("chmod", path="/perm.txt", mode=0o600)

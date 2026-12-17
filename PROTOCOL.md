@@ -56,10 +56,15 @@ Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
 - `open(path, "w")` truncates (or creates) the file and takes an **exclusive lock**
   on the path for this connection. Fails with `locked` if another client holds it.
 - `open(path, "a")` creates if missing, appends on every write, same exclusive lock.
-- `open(path, "r")` on an **unlocked** file reads the whole content once at open
-  time and serves all later reads from that immutable snapshot — later writers do
-  not affect an already-open reader. If the file is locked by another client, the
-  open waits up to `timeout` seconds for release, then snapshots.
+- `open(path, "r")` reads the whole content once at open time and serves later reads
+  from that snapshot. The snapshot is **stable between stat calls**, even if other
+  clients write in between. Every `stat(path)` issued by the same connection
+  advances the snapshot of its open `r`-handles on that path to the latest content,
+  taken atomically together with the stat (under the same per-path guard), so the
+  returned `size`/`mtime_ns` are always consistent with the snapshot the reads will
+  serve. If the file is write-locked by another client, `stat` never blocks: it
+  returns current metadata and skips the refresh. If the open itself finds the file
+  locked, it waits up to `timeout` seconds for release, then snapshots.
 - `open(path, "r", live=true)` never waits for locks and takes no snapshot: every
   `read(handle, offset, size)` reads the current file content at read time (atomic
   per call via pread). This is the mode for `tail -f`-style following of a file
@@ -74,11 +79,10 @@ The server handles each connection on its own thread. Mutating operations
 path-based read/write) are serialized per resolved path, so concurrent clients
 never interleave a single call on the same file. The exclusive lock taken by
 `open(path, "w"/"a")` or `lock` is a *write* lock: while it is held, mutating
-operations on that path block, but pure metadata reads (`stat`, `list`,
-`readlink`) and live reads (`open(path, "r", live=true)`) always return the current
-state immediately — the file on the server is already updated, even before the
-writer closes its handle. This is what makes `tail -f` work while another client
-appends.
+operations on that path block, but metadata reads (`stat`, `list`, `readlink`)
+and live reads (`open(path, "r", live=true)`) always return the current state
+immediately — the file on the server is already updated, even before the writer
+closes its handle. This is what makes `tail -f` work while another client appends.
 
 Requests on one connection are answered strictly in order. Clients should use one
 connection per thread or serialize access with a lock.
