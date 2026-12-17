@@ -276,6 +276,7 @@ class ServerClientTest(unittest.TestCase):
             self.assertEqual(reader.read_handle(hr, 0, 100), b"alt")
             st = reader.call("stat", path="/snap2.txt")
             self.assertEqual(st["size"], 3)
+            self.assertEqual(reader.read_handle(hr, 0, 100), b"neu")
             self.client.close_handle(hw)
             st = reader.call("stat", path="/snap2.txt")
             self.assertEqual(reader.read_handle(hr, 0, 100), b"neu")

@@ -241,15 +241,14 @@ class DirectoryService:
         got = guard.acquire_short(float(req.get("timeout", 0.0)))
         try:
             st = _stat_to_dict(os.stat(full))
-            if got:
-                fd = os.open(full, os.O_RDONLY)
-                try:
-                    size = os.fstat(fd).st_size
-                    data = os.pread(fd, size, 0) if size else b""
-                finally:
-                    os.close(fd)
-                for h in state.snapshot_handles_for(full):
-                    h.snapshot = data
+            fd = os.open(full, os.O_RDONLY)
+            try:
+                size = os.fstat(fd).st_size
+                data = os.pread(fd, size, 0) if size else b""
+            finally:
+                os.close(fd)
+            for h in state.snapshot_handles_for(full):
+                h.snapshot = data
             return st
         finally:
             if got:

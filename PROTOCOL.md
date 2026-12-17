@@ -56,16 +56,20 @@ Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
 - `open(path, "w")` truncates (or creates) the file and takes an **exclusive lock**
   on the path for this connection. Fails with `locked` if another client holds it.
 - `open(path, "a")` creates if missing, appends on every write, same exclusive lock.
-- `open(path, "r")` **never waits**, even if another client holds the write lock.
-  If the path is currently write-locked, the reader receives the **lock-time
-  snapshot** — the content captured prophylactically when the lock was acquired,
-  before any of the writer's changes. Otherwise it takes an immediate snapshot of
-  the current content (one atomic `pread`). Later reads are served from it. Every `stat(path)` issued by the same
-  connection advances the snapshot of its open `r`-handles on that path to the
-  latest content, taken atomically together with the stat (under the same per-path
-  guard), so the returned `size`/`mtime_ns` are always consistent with the snapshot
-  the reads will serve. If the file is write-locked by another client, `stat`
-  still never blocks: it returns current metadata and skips the refresh.
+There are two kinds of read snapshots:
+
+1. **Open-time snapshot** (via `open(path, "r")`): taken only when nobody has the
+   file open for writing. If the path is currently write-locked, the reader
+   instead receives the **lock-time snapshot** — the content captured
+   prophylactically when the lock was acquired, before any of the writer's
+   changes. Otherwise an immediate snapshot of the current content (one atomic
+   `pread`). `open(path, "r")` never waits.
+2. **Stat-time snapshot** (via `stat(path)`): for clients that understand mutable
+   files. Every `stat(path)` issued by the same connection advances the snapshot
+   of its open `r`-handles on that path to the **latest** content, even while a
+   writer holds the lock. When the file is not write-locked, stat and content are
+   read atomically under the per-path guard, so the returned `size`/`mtime_ns` are
+   consistent with the snapshot. `stat` never blocks on a write lock.
 - `open(path, "r", live=true)` never waits for locks and takes no snapshot: every
   `read(handle, offset, size)` reads the current file content at read time (atomic
   per call via pread). This is the mode for `tail -f`-style following of a file
@@ -73,7 +77,7 @@ Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
   reads of the same handle.
 - The lock is released by `close(handle)` or when the connection drops.
 
-## Lock-time snapshots
+## Lock-time snapshots (open-time snapshot while locked)
 
 Whenever an exclusive lock is acquired (`open(path, "w"/"a")` or `lock`), the server
 captures a prophylactic snapshot of the content as it was at lock time and stores

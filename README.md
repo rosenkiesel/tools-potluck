@@ -45,10 +45,11 @@ werden pro Pfad serialisiert. Die Open-Semantik ist:
 - `open(path, "w")` / `open(path, "a")` lockt die Datei **exklusiv** für diesen Client
   (wirft `RemoteError("locked")`, wenn ein anderer Client sie hält); der Lock wird
   bei `close(handle)` oder Verbindungsabbruch freigegeben
-- `open(path, "r")` liest den Inhalt zum Open-Zeitpunkt als Snapshot. Zwischen zwei
-  `stat`-Aufrufen bleibt der Snapshot stabil; **jeder `stat(path)` dieser Verbindung
-  wechselt den Snapshot atomar auf den neuesten Stand**, konsistent mit den
-  gelieferten stat-Werten (size/mtime passen exakt zum Content)
+- Zwei Snapshot-Arten: **Open-Time** via `open(path, "r")` — frischer Snapshot nur
+  wenn niemand die Datei zum Schreiben offen hat, sonst der Lock-Zeitpunkt-Snapshot.
+  **Stat-Time** via `stat(path)` — für Clients, die veränderliche Dateien
+  verstehen: jeder `stat` holt den jeweils neuesten Snapshot (blockiert nie;
+  ohne Write-Lock atomar konsistent mit den stat-Werten)
 - `open(path, "r", live=True)` liest dagegen live: jedes Read holt den aktuellen
   Stand vom Server (atomar pro Aufruf), wartet nie auf Locks — das ist der Modus für
   `tail -f`, während ein anderer Client per `open(path, "a")` anhängt. Beim FUSE-Mount
