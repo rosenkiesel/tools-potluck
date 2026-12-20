@@ -15,6 +15,7 @@ fuse = ["pyfuse3>=3.3"]
 [project.scripts]
 remotefs-server = "remotefs.server:main"
 remotefs-fuse = "remotefs.fuse_fs:main"
+sbind = "remotefs.sbind:main"
 
 [tool.setuptools.packages.find]
 include = ["remotefs*"]

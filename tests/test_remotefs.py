@@ -356,5 +356,15 @@ class ServerClientTest(unittest.TestCase):
         self.assertEqual(st["mtime_ns"], 2000)
 
 
+class SbindParseTest(unittest.TestCase):
+    def test_parse_endpoints(self):
+        from remotefs.sbind import parse_endpoint
+        self.assertEqual(parse_endpoint("foo@baz:~/jon"), ("remote", "foo@baz", "~/jon"))
+        self.assertEqual(parse_endpoint("baz:/srv/data"), ("remote", "baz", "/srv/data"))
+        self.assertEqual(parse_endpoint("lolo"), ("local", None, "lolo"))
+        self.assertEqual(parse_endpoint("/mnt/x"), ("local", None, "/mnt/x"))
+        self.assertEqual(parse_endpoint("foo@baz:"), ("remote", "foo@baz", "."))
+
+
 if __name__ == "__main__":
     unittest.main()

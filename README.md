@@ -3,6 +3,19 @@
 Einzelnes Verzeichnis von einem Host über TCP ( durch einen SSH-Tunnel ) auf einem
 anderen Host per FUSE einbinden. Vollzugriff (lesen + schreiben).
 
+## sbind (empfohlen)
+
+scp-artige Pfade, eine Seite remote, wie `mount --bind` in beide Richtungen:
+
+```bash
+sbind foo@baz:~/jon /mnt/lolo    # ~/jon von baz lokal unter /mnt/lolo mounten
+sbind /mnt/lolo foo@baz:~/jon    # lokales /mnt/lolo auf baz unter ~/jon mounten (Reverse-Tunnel)
+```
+
+`sbind` startet den Server auf der Remote-Seite falls nötig, baut den SSH-Tunnel
+(`-L` bzw. `-R`) und mountet per FUSE. Optionen: `--port`, `--live-reads` (tail -f-Modus).
+
+
 ## Komponenten
 
 - `remotefs.server` — läuft auf dem Host mit dem echten Verzeichnis, TCP-Server auf `127.0.0.1`
