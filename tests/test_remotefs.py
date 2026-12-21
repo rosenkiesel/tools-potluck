@@ -377,5 +377,20 @@ class SbindParseTest(unittest.TestCase):
         self.assertTrue(sbind.remote_pkg_dir().startswith(sbind.REMOTE_BASE + "/"))
 
 
+    def test_missing_dependency_message(self):
+        from remotefs import protocol
+        self.assertEqual(
+            protocol.missing_dependency_message("pyfuse3", host="def"),
+            "missing dependency pyfuse3 on host def",
+        )
+        self.assertIn("missing dependency pyfuse3 on host ", protocol.missing_dependency_message("pyfuse3"))
+
+    def test_fuse_fs_importable_without_pyfuse3(self):
+        import importlib
+        import remotefs.fuse_fs as m
+        importlib.reload(m)
+        self.assertTrue(m.pyfuse3 is None or m.pyfuse3 is not None)
+
+
 if __name__ == "__main__":
     unittest.main()

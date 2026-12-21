@@ -1,5 +1,6 @@
 import base64
 import json
+import socket
 import struct
 
 PROTOCOL_VERSION = 1
@@ -62,3 +63,7 @@ def make_ok(**fields) -> dict:
 
 def make_error(code: str, message: str) -> dict:
     return {"ok": False, "code": code, "message": message}
+
+
+def missing_dependency_message(dependency: str, host: str | None = None) -> str:
+    return f"missing dependency {dependency} on host {host or socket.gethostname()}"

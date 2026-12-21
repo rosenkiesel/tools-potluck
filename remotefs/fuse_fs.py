@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 import asyncio
 import errno
@@ -5,7 +7,10 @@ import os
 import stat as statmod
 import sys
 
-import pyfuse3
+try:
+    import pyfuse3
+except ImportError:
+    pyfuse3 = None
 
 from .client import RemoteFSClient
 from . import protocol
@@ -24,7 +29,7 @@ def _err(code: str) -> int:
     }.get(code, -errno.EIO)
 
 
-class RemoteFS(pyfuse3.Operations):
+class RemoteFS(pyfuse3.Operations if pyfuse3 is not None else object):
     def __init__(self, client: RemoteFSClient, live_reads: bool = False):
         super().__init__()
         self.client = client
@@ -233,6 +238,10 @@ def main(argv=None):
     parser.add_argument("--local-port", type=int, default=2222, help="local tunnel port when --ssh is used")
     parser.add_argument("--live-reads", action="store_true", help="O_RDONLY opens read live content (for tail -f) instead of an immutable snapshot")
     args = parser.parse_args(argv)
+
+    if pyfuse3 is None:
+        print(protocol.missing_dependency_message("pyfuse3"), file=sys.stderr)
+        sys.exit(1)
 
     host, port = args.host, args.port
     tunnel = None

@@ -49,7 +49,12 @@ The path-based `read`/`write` (with `path` instead of `handle`) remain as short
 one-shot operations for compatibility.
 
 Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
-`os_error`, `unknown_op`, `auth_failed`, `locked`, `not_locked`, `bad_handle`, `bad_mode`.
+`os_error`, `unknown_op`, `auth_failed`, `locked`, `not_locked`, `bad_handle`,
+`bad_mode`, `missing_dependency`.
+
+A peer that lacks a runtime dependency does not crash: it reports
+`missing_dependency` (message format: `missing dependency <name> on host <hostname>`,
+e.g. on stderr when started via ssh) so the caller can install it.
 
 ## Open semantics
 

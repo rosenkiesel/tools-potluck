@@ -8,8 +8,9 @@ anderen Host per FUSE einbinden. Vollzugriff (lesen + schreiben).
 - Server, Protokoll, Client, Tunnel, `sbind`: **nur Python-Standardbibliothek** —
   die per `tar | ssh` gestreamte Gegenseite braucht nichts installiert.
 - `pyfuse3` (pip) + systemseitiges libfuse werden **nur auf der Seite gebraucht, die
-  den FUSE-Mount ausführt** (`pip install -e ".[fuse]"`). Bei `sbind local remote`
-  prüft `sbind` das per SSH vorab und meldet klar, falls `pyfuse3` auf dem Remote fehlt.
+  den FUSE-Mount ausführt** (`pip install -e ".[fuse]"`). Fehlt es dort, meldet der
+  Mount-Prozess sauber `missing dependency pyfuse3 on host <hostname>` (definiert in
+  `PROTOCOL.md`, Fehlercode `missing_dependency`) statt zu crashen.
 
 ## sbind (empfohlen)
 
