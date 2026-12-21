@@ -371,9 +371,9 @@ class SbindParseTest(unittest.TestCase):
         h2 = sbind.package_hash()
         self.assertEqual(h1, h2)
         self.assertEqual(len(h1), 16)
-        cmd = sbind.remote_run_cmd("/x/y/pkg", "remotefs.server --root /a --port 2222 --token t")
-        self.assertIn("PYTHONPATH=/x/y/pkg", cmd)
-        self.assertIn("remotefs.server", cmd)
+        cmd = sbind.remote_shell_command("/x/y/pkg", "cd /x/y/pkg && python3 -m remotefs.server --root /a")
+        self.assertTrue(cmd.startswith("mkdir -p /x/y/pkg && tar -xzf - -C /x/y/pkg && "))
+        self.assertIn("python3 -m remotefs.server --root /a", cmd)
         self.assertTrue(sbind.remote_pkg_dir().startswith(sbind.REMOTE_BASE + "/"))
 
 

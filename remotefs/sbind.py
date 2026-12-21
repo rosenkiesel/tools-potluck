@@ -3,8 +3,6 @@ import hashlib
 import os
 import secrets
 import subprocess
-import sys
-import time
 
 from . import server as server_mod
 from .tunnel import Tunnel
@@ -39,47 +37,35 @@ def remote_pkg_dir() -> str:
     return f"{REMOTE_BASE}/{package_hash()}/pkg"
 
 
-def push_package(host: str) -> str:
-    rdir = remote_pkg_dir()
-    check = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", host, f"test -f {rdir}/remotefs/server.py"],
-        capture_output=True,
-    )
-    if check.returncode == 0:
-        return rdir
+def remote_shell_command(rdir: str, inner: str) -> str:
+    return f"mkdir -p {rdir} && tar -xzf - -C {rdir} && {inner}"
+
+
+def stream_package(host: str, cmd: str, foreground: bool = False):
     tar = subprocess.Popen(
         ["tar", "-czf", "-", "-C", os.path.dirname(package_dir()), "remotefs"],
         stdout=subprocess.PIPE,
     )
-    subprocess.run(
-        ["ssh", host, f"mkdir -p {rdir} && tar -xzf - -C {rdir}"],
-        stdin=tar.stdout, check=True,
-    )
+    proc = subprocess.Popen(["ssh", host, cmd], stdin=tar.stdout)
+    tar.stdout.close()
+    if foreground:
+        return proc, tar
+    rc = proc.wait()
     tar.wait()
-    if tar.returncode != 0:
-        raise RuntimeError("failed to stream remotefs package to remote host")
-    return rdir
-
-
-def remote_run_cmd(rdir: str, module_args: str) -> str:
-    return f"cd {rdir} && PYTHONPATH={rdir} python3 -m {module_args}"
+    if rc != 0 or tar.returncode != 0:
+        raise RuntimeError(f"streaming remotefs package to {host} failed (ssh rc={rc}, tar rc={tar.returncode})")
+    return None, None
 
 
 def ensure_remote_server(host: str, root: str, port: int, token: str) -> None:
-    rdir = push_package(host)
-    probe = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", host,
-         f"python3 -c \"import socket;socket.create_connection(('127.0.0.1',{port}),2).close()\""],
-        capture_output=True,
+    rdir = remote_pkg_dir()
+    probe = f"python3 -c \"import socket;socket.create_connection(('127.0.0.1',{port}),2).close()\""
+    start = (
+        f"cd {rdir} && PYTHONPATH={rdir} nohup python3 -m remotefs.server "
+        f"--root {root} --port {port} --token {token} >/dev/null 2>&1 &"
     )
-    if probe.returncode == 0:
-        return
-    cmd = (
-        f"nohup {remote_run_cmd(rdir, f'remotefs.server --root {root} --port {port} --token {token}')} "
-        f">/dev/null 2>&1 &"
-    )
-    subprocess.run(["ssh", host, cmd], check=True)
-    time.sleep(1.0)
+    inner = f"{{ {probe} 2>/dev/null || {start}; sleep 1; }}"
+    stream_package(host, remote_shell_command(rdir, inner))
 
 
 def mount_local(remote_host: str, remote_path: str, mountpoint: str, port: int, token: str, live_reads: bool) -> None:
@@ -92,7 +78,7 @@ def mount_local(remote_host: str, remote_path: str, mountpoint: str, port: int, 
 
 
 def mount_remote(local_path: str, remote_host: str, remote_path: str, port: int, token: str, live_reads: bool) -> None:
-    rdir = push_package(remote_host)
+    rdir = remote_pkg_dir()
     srv = server_mod.make_server(local_path, "127.0.0.1", port, token)
     import threading
     t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -100,8 +86,8 @@ def mount_remote(local_path: str, remote_host: str, remote_path: str, port: int,
     tunnel = Tunnel(remote_host, remote_port=port, local_port=port, extra_args=["-R"])
     tunnel.start()
     flag = " --live-reads" if live_reads else ""
-    cmd = remote_run_cmd(rdir, f"remotefs.fuse_fs {remote_path} --port {port} --token {token}{flag}")
-    proc = subprocess.Popen(["ssh", remote_host, cmd])
+    inner = f"cd {rdir} && PYTHONPATH={rdir} python3 -m remotefs.fuse_fs {remote_path} --port {port} --token {token}{flag}"
+    proc, tar = stream_package(remote_host, remote_shell_command(rdir, inner), foreground=True)
     try:
         proc.wait()
     except KeyboardInterrupt:

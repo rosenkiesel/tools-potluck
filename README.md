@@ -12,8 +12,9 @@ sbind foo@baz:~/jon /mnt/lolo    # ~/jon von baz lokal unter /mnt/lolo mounten
 sbind /mnt/lolo foo@baz:~/jon    # lokales /mnt/lolo auf baz unter ~/jon mounten (Reverse-Tunnel)
 ```
 
-`sbind` streamt das `remotefs`-Paket bei Bedarf automatisch per `tar | ssh` in ein
-Hash-basiertes Cache-Verzeichnis (`~/.cache/sbind/<hash>/pkg`) auf der Gegenseite —
+`sbind` streamt das `remotefs`-Paket bei jedem Aufruf per `tar | ssh` in ein
+zufälliges Verzeichnis `~/.cache/sbind/<hash>/pkg` auf der Gegenseite und führt das
+gewünschte Kommando direkt per `&&` danach aus (ein einzelner SSH-Roundtrip) —
 dort wird nur `python3` und SSH gebraucht, keine vorinstallierten Dateien. Optionen:
 `--port`, `--live-reads` (tail -f-Modus).
 
