@@ -403,10 +403,12 @@ class SbindParseTest(unittest.TestCase):
         self.assertIn("remotefs", status)
         self.assertIn("pyfuse3", status)
         import remotefs
-        self.assertEqual(status["remotefs"], remotefs.__version__)
+        self.assertTrue(status["remotefs"]["available"])
+        self.assertEqual(status["remotefs"]["version"], remotefs.__version__)
+        self.assertIn("available", status["pyfuse3"])
         self.assertIsNone(protocol.deps_mismatch(status, dict(status)))
         bad = dict(status)
-        bad["remotefs"] = "99.0.0"
+        bad["remotefs"] = {"available": True, "version": "99.0.0"}
         self.assertIn("version", protocol.deps_mismatch(status, bad))
 
     def test_hello_carries_deps(self):

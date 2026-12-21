@@ -86,19 +86,20 @@ def careful_import(pkg: str):
 STATUS_PACKAGES = ("remotefs", "pyfuse3")
 
 
-def dependency_status() -> dict:
+def dependency_status(packages=STATUS_PACKAGES) -> dict:
     status = {}
-    for pkg in STATUS_PACKAGES:
-        _, version = careful_import(pkg)
-        status[pkg] = version
+    for pkg in packages:
+        mod, version = careful_import(pkg)
+        status[pkg] = {"available": mod is not None, "version": version}
     return status
 
 
 def deps_mismatch(local: dict, remote: dict) -> str | None:
     for pkg in STATUS_PACKAGES:
-        a, b = local.get(pkg), remote.get(pkg)
         if pkg == "pyfuse3":
             continue
+        a = (local.get(pkg) or {}).get("version")
+        b = (remote.get(pkg) or {}).get("version")
         if a and b and a.split(".")[0] != b.split(".")[0]:
             return f"{pkg} major version differs: local {a} vs remote {b}"
     return None

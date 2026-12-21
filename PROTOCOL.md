@@ -14,11 +14,11 @@ server root, always starting with `/`. Timestamps are integer nanoseconds.
 Every client must send first (token may be null if the server runs without one):
 
 ```json
-{"v": 1, "op": "hello", "token": "<secret>", "deps": {"remotefs": "0.1.0", "pyfuse3": "3.3.0"}}
+{"v": 1, "op": "hello", "token": "<secret>", "deps": {"remotefs": {"available": true, "version": "0.1.0"}, "pyfuse3": {"available": false, "version": null}}}
 ```
 
-`deps` maps package name to installed version or `null` when missing
-(collected via `careful_import`). The server replies
+`deps` maps each requested package to its `careful_import` result
+(`{"available": bool, "version": string|null}`; version is null when missing). The server replies
 `{"ok": true, "deps": {...}}` with its own dependency status, or
 `{"ok": false, "code": "auth_failed", ...}` and closes. Both sides compare the
 `remotefs` major version and may fail with `version_mismatch`.

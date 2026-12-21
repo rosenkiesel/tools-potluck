@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-import argparse
-import asyncio
-import errno
-import os
-import stat as statmod
-import sys
-
 from .client import RemoteFSClient
 from . import protocol
 from .protocol import careful_import
 from .tunnel import Tunnel
 
+argparse, _ = careful_import("argparse")
+asyncio, _ = careful_import("asyncio")
+errno, _ = careful_import("errno")
+os, _ = careful_import("os")
+statmod, _ = careful_import("stat")
+sys, _ = careful_import("sys")
 pyfuse3, pyfuse3_version = careful_import("pyfuse3")
 
 ROOT_INODE = 1
@@ -237,9 +236,11 @@ def main(argv=None):
     parser.add_argument("--live-reads", action="store_true", help="O_RDONLY opens read live content (for tail -f) instead of an immutable snapshot")
     args = parser.parse_args(argv)
 
+    for mod in (argparse, asyncio, errno, os, statmod, sys, pyfuse3):
+        if mod is None:
+            raise SystemExit(protocol.missing_dependency_message("pyfuse3" if mod is pyfuse3 else "stdlib"))
     if pyfuse3 is None:
-        print(protocol.missing_dependency_message("pyfuse3"), file=sys.stderr)
-        sys.exit(1)
+        raise SystemExit(protocol.missing_dependency_message("pyfuse3"))
 
     host, port = args.host, args.port
     tunnel = None
