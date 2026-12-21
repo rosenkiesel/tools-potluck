@@ -3,6 +3,14 @@
 Einzelnes Verzeichnis von einem Host über TCP ( durch einen SSH-Tunnel ) auf einem
 anderen Host per FUSE einbinden. Vollzugriff (lesen + schreiben).
 
+## Abhängigkeiten
+
+- Server, Protokoll, Client, Tunnel, `sbind`: **nur Python-Standardbibliothek** —
+  die per `tar | ssh` gestreamte Gegenseite braucht nichts installiert.
+- `pyfuse3` (pip) + systemseitiges libfuse werden **nur auf der Seite gebraucht, die
+  den FUSE-Mount ausführt** (`pip install -e ".[fuse]"`). Bei `sbind local remote`
+  prüft `sbind` das per SSH vorab und meldet klar, falls `pyfuse3` auf dem Remote fehlt.
+
 ## sbind (empfohlen)
 
 scp-artige Pfade, eine Seite remote, wie `mount --bind` in beide Richtungen:

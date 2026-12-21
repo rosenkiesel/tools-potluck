@@ -3,6 +3,7 @@ import hashlib
 import os
 import secrets
 import subprocess
+import sys
 
 from . import server as server_mod
 from .tunnel import Tunnel
@@ -78,6 +79,15 @@ def mount_local(remote_host: str, remote_path: str, mountpoint: str, port: int, 
 
 
 def mount_remote(local_path: str, remote_host: str, remote_path: str, port: int, token: str, live_reads: bool) -> None:
+    probe = subprocess.run(
+        ["ssh", "-o", "ConnectTimeout=5", remote_host, "python3 -c 'import pyfuse3'"],
+        capture_output=True,
+    )
+    if probe.returncode != 0:
+        sys.exit(
+            f"error: {remote_host} runs the FUSE mount in this direction and needs pyfuse3 + libfuse:\n"
+            f"  ssh {remote_host} 'pip install pyfuse3'   # plus system package libfuse3/fuse3"
+        )
     rdir = remote_pkg_dir()
     srv = server_mod.make_server(local_path, "127.0.0.1", port, token)
     import threading
