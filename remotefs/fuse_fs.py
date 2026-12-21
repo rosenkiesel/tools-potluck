@@ -5,13 +5,18 @@ from . import protocol
 from .protocol import careful_import
 from .tunnel import Tunnel
 
-argparse, _ = careful_import("argparse")
-asyncio, _ = careful_import("asyncio")
-errno, _ = careful_import("errno")
-os, _ = careful_import("os")
-statmod, _ = careful_import("stat")
-sys, _ = careful_import("sys")
-pyfuse3, pyfuse3_version = careful_import("pyfuse3")
+depLoads = {}
+for _pkg in ("argparse", "asyncio", "errno", "os", "stat", "sys", "pyfuse3"):
+    depLoads.update(**careful_import(_pkg))
+
+argparse = depLoads["argparse"].module
+asyncio = depLoads["asyncio"].module
+errno = depLoads["errno"].module
+os = depLoads["os"].module
+statmod = depLoads["stat"].module
+sys = depLoads["sys"].module
+pyfuse3 = depLoads["pyfuse3"].module
+pyfuse3_version = depLoads["pyfuse3"].version
 
 ROOT_INODE = 1
 
@@ -236,11 +241,9 @@ def main(argv=None):
     parser.add_argument("--live-reads", action="store_true", help="O_RDONLY opens read live content (for tail -f) instead of an immutable snapshot")
     args = parser.parse_args(argv)
 
-    for mod in (argparse, asyncio, errno, os, statmod, sys, pyfuse3):
-        if mod is None:
-            raise SystemExit(protocol.missing_dependency_message("pyfuse3" if mod is pyfuse3 else "stdlib"))
-    if pyfuse3 is None:
-        raise SystemExit(protocol.missing_dependency_message("pyfuse3"))
+    for _pkg, _res in depLoads.items():
+        if _res.module is None:
+            raise SystemExit(protocol.missing_dependency_message(_pkg))
 
     host, port = args.host, args.port
     tunnel = None

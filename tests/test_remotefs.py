@@ -394,11 +394,12 @@ class SbindParseTest(unittest.TestCase):
 
     def test_careful_import_and_dependency_status(self):
         from remotefs import protocol
-        mod, ver = protocol.careful_import("json")
-        self.assertIsNotNone(mod)
-        mod2, ver2 = protocol.careful_import("definitely_not_a_package_xyz")
-        self.assertIsNone(mod2)
-        self.assertIsNone(ver2)
+        res = protocol.careful_import("json")
+        self.assertIn("json", res)
+        self.assertIsNotNone(res["json"].module)
+        res2 = protocol.careful_import("definitely_not_a_package_xyz")
+        self.assertIsNone(res2["definitely_not_a_package_xyz"].module)
+        self.assertIsNone(res2["definitely_not_a_package_xyz"].version)
         status = protocol.dependency_status()
         self.assertIn("remotefs", status)
         self.assertIn("pyfuse3", status)

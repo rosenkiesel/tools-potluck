@@ -4,6 +4,7 @@ import importlib.metadata
 import json
 import socket
 import struct
+from collections import namedtuple
 
 PROTOCOL_VERSION = 1
 MAX_MESSAGE_SIZE = 64 * 1024 * 1024
@@ -71,16 +72,19 @@ def missing_dependency_message(dependency: str, host: str | None = None) -> str:
     return f"missing dependency {dependency} on host {host or socket.gethostname()}"
 
 
-def careful_import(pkg: str):
+ImportResult = namedtuple("ImportResult", ["module", "version"])
+
+
+def careful_import(pkg: str) -> dict:
     try:
         mod = importlib.import_module(pkg)
     except Exception:
-        return None, None
+        return {pkg: ImportResult(None, None)}
     try:
         version = importlib.metadata.version(pkg)
     except importlib.metadata.PackageNotFoundError:
         version = getattr(mod, "__version__", None)
-    return mod, version
+    return {pkg: ImportResult(mod, version)}
 
 
 STATUS_PACKAGES = ("remotefs", "pyfuse3")
@@ -89,9 +93,8 @@ STATUS_PACKAGES = ("remotefs", "pyfuse3")
 def dependency_status(packages=STATUS_PACKAGES) -> dict:
     status = {}
     for pkg in packages:
-        mod, version = careful_import(pkg)
-        status[pkg] = {"available": mod is not None, "version": version}
-    return status
+        status.update(**careful_import(pkg))
+    return {pkg: {"available": r.module is not None, "version": r.version} for pkg, r in status.items()}
 
 
 def deps_mismatch(local: dict, remote: dict) -> str | None:
