@@ -365,6 +365,17 @@ class SbindParseTest(unittest.TestCase):
         self.assertEqual(parse_endpoint("/mnt/x"), ("local", None, "/mnt/x"))
         self.assertEqual(parse_endpoint("foo@baz:"), ("remote", "foo@baz", "."))
 
+    def test_package_hash_stable_and_remote_cmd(self):
+        from remotefs import sbind
+        h1 = sbind.package_hash()
+        h2 = sbind.package_hash()
+        self.assertEqual(h1, h2)
+        self.assertEqual(len(h1), 16)
+        cmd = sbind.remote_run_cmd("/x/y/pkg", "remotefs.server --root /a --port 2222 --token t")
+        self.assertIn("PYTHONPATH=/x/y/pkg", cmd)
+        self.assertIn("remotefs.server", cmd)
+        self.assertTrue(sbind.remote_pkg_dir().startswith(sbind.REMOTE_BASE + "/"))
+
 
 if __name__ == "__main__":
     unittest.main()
