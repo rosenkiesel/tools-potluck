@@ -392,5 +392,36 @@ class SbindParseTest(unittest.TestCase):
         self.assertTrue(m.pyfuse3 is None or m.pyfuse3 is not None)
 
 
+    def test_careful_import_and_dependency_status(self):
+        from remotefs import protocol
+        mod, ver = protocol.careful_import("json")
+        self.assertIsNotNone(mod)
+        mod2, ver2 = protocol.careful_import("definitely_not_a_package_xyz")
+        self.assertIsNone(mod2)
+        self.assertIsNone(ver2)
+        status = protocol.dependency_status()
+        self.assertIn("remotefs", status)
+        self.assertIn("pyfuse3", status)
+        import remotefs
+        self.assertEqual(status["remotefs"], remotefs.__version__)
+        self.assertIsNone(protocol.deps_mismatch(status, dict(status)))
+        bad = dict(status)
+        bad["remotefs"] = "99.0.0"
+        self.assertIn("version", protocol.deps_mismatch(status, bad))
+
+    def test_hello_carries_deps(self):
+        raw = socket.socketpair()
+        try:
+            from remotefs import protocol
+            import json as _json
+            protocol.send_message(raw[0], {"v": 1, "op": "hello", "token": "t", "deps": protocol.dependency_status()})
+            msg = protocol.recv_message(raw[1])
+            self.assertIn("deps", msg)
+            self.assertIn("remotefs", msg["deps"])
+        finally:
+            raw[0].close()
+            raw[1].close()
+
+
 if __name__ == "__main__":
     unittest.main()

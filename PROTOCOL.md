@@ -11,13 +11,21 @@ server root, always starting with `/`. Timestamps are integer nanoseconds.
 
 ## Handshake
 
-If the server was started with a token, the client must send first:
+Every client must send first (token may be null if the server runs without one):
 
 ```json
-{"v": 1, "op": "hello", "token": "<secret>"}
+{"v": 1, "op": "hello", "token": "<secret>", "deps": {"remotefs": "0.1.0", "pyfuse3": "3.3.0"}}
 ```
 
-Server replies `{"ok": true}` or `{"ok": false, "code": "auth_failed", ...}` and closes.
+`deps` maps package name to installed version or `null` when missing
+(collected via `careful_import`). The server replies
+`{"ok": true, "deps": {...}}` with its own dependency status, or
+`{"ok": false, "code": "auth_failed", ...}` and closes. Both sides compare the
+`remotefs` major version and may fail with `version_mismatch`.
+
+A peer that lacks a runtime dependency does not crash: it reports
+`missing_dependency` (message format: `missing dependency <name> on host <hostname>`,
+e.g. on stderr when started via ssh) so the caller can install it.
 
 ## Operations
 
@@ -50,11 +58,7 @@ one-shot operations for compatibility.
 
 Error codes: `not_found`, `exists`, `permission_denied`, `is_dir`, `not_dir`,
 `os_error`, `unknown_op`, `auth_failed`, `locked`, `not_locked`, `bad_handle`,
-`bad_mode`, `missing_dependency`.
-
-A peer that lacks a runtime dependency does not crash: it reports
-`missing_dependency` (message format: `missing dependency <name> on host <hostname>`,
-e.g. on stderr when started via ssh) so the caller can install it.
+`bad_mode`, `missing_dependency`, `version_mismatch`.
 
 ## Open semantics
 

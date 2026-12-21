@@ -17,12 +17,18 @@ class RemoteFSClient:
         with self._lock:
             self._close_locked()
             sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
-            if self.token is not None:
-                protocol.send_message(sock, {"v": protocol.PROTOCOL_VERSION, "op": "hello", "token": self.token})
-                resp = protocol.recv_message(sock)
-                if not resp.get("ok"):
-                    sock.close()
-                    raise protocol.RemoteError(resp.get("code", "auth_failed"), resp.get("message", "authentication failed"))
+            protocol.send_message(sock, {
+                "v": protocol.PROTOCOL_VERSION, "op": "hello", "token": self.token,
+                "deps": protocol.dependency_status(),
+            })
+            resp = protocol.recv_message(sock)
+            if not resp.get("ok"):
+                sock.close()
+                raise protocol.RemoteError(resp.get("code", "auth_failed"), resp.get("message", "authentication failed"))
+            mismatch = protocol.deps_mismatch(protocol.dependency_status(), resp.get("deps") or {})
+            if mismatch:
+                sock.close()
+                raise protocol.RemoteError("version_mismatch", mismatch)
             self._sock = sock
 
     def _close_locked(self) -> None:

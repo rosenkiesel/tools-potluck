@@ -394,15 +394,14 @@ class _Handler(socketserver.BaseRequestHandler):
     def handle(self):
         service: DirectoryService = self.server.service
         state = ConnectionState()
-        if service.token is not None:
-            try:
-                hello = protocol.recv_message(self.request)
-            except (ConnectionError, protocol.ProtocolError):
-                return
-            if hello.get("op") != "hello" or hello.get("token") != service.token:
-                protocol.send_message(self.request, protocol.make_error("auth_failed", "invalid token"))
-                return
-            protocol.send_message(self.request, protocol.make_ok())
+        try:
+            hello = protocol.recv_message(self.request)
+        except (ConnectionError, protocol.ProtocolError):
+            return
+        if hello.get("op") != "hello" or (service.token is not None and hello.get("token") != service.token):
+            protocol.send_message(self.request, protocol.make_error("auth_failed", "invalid token"))
+            return
+        protocol.send_message(self.request, protocol.make_ok(deps=protocol.dependency_status()))
         try:
             while True:
                 try:

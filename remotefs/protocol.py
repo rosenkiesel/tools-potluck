@@ -1,4 +1,6 @@
 import base64
+import importlib
+import importlib.metadata
 import json
 import socket
 import struct
@@ -67,3 +69,36 @@ def make_error(code: str, message: str) -> dict:
 
 def missing_dependency_message(dependency: str, host: str | None = None) -> str:
     return f"missing dependency {dependency} on host {host or socket.gethostname()}"
+
+
+def careful_import(pkg: str):
+    try:
+        mod = importlib.import_module(pkg)
+    except Exception:
+        return None, None
+    try:
+        version = importlib.metadata.version(pkg)
+    except importlib.metadata.PackageNotFoundError:
+        version = getattr(mod, "__version__", None)
+    return mod, version
+
+
+STATUS_PACKAGES = ("remotefs", "pyfuse3")
+
+
+def dependency_status() -> dict:
+    status = {}
+    for pkg in STATUS_PACKAGES:
+        _, version = careful_import(pkg)
+        status[pkg] = version
+    return status
+
+
+def deps_mismatch(local: dict, remote: dict) -> str | None:
+    for pkg in STATUS_PACKAGES:
+        a, b = local.get(pkg), remote.get(pkg)
+        if pkg == "pyfuse3":
+            continue
+        if a and b and a.split(".")[0] != b.split(".")[0]:
+            return f"{pkg} major version differs: local {a} vs remote {b}"
+    return None

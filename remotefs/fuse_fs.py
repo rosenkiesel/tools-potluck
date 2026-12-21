@@ -7,14 +7,12 @@ import os
 import stat as statmod
 import sys
 
-try:
-    import pyfuse3
-except ImportError:
-    pyfuse3 = None
-
 from .client import RemoteFSClient
 from . import protocol
+from .protocol import careful_import
 from .tunnel import Tunnel
+
+pyfuse3, pyfuse3_version = careful_import("pyfuse3")
 
 ROOT_INODE = 1
 
